@@ -15,44 +15,32 @@ import {
     TargetLanguage,
     languageNamed,
     InputData,
-    JSONSchemaInput,
     OptionDefinition,
     defaultTargetLanguages,
     IssueAnnotationData,
     panic,
     assert,
     defined,
-    assertNever,
     parseJSON,
     trainMarkovChain,
     messageError,
     messageAssert,
-    sourcesFromPostmanCollection,
     inferenceFlags,
     inferenceFlagNames,
     splitIntoWords,
     capitalize,
-    JSONSourceData,
     JSONInput,
-    getStream,
     readableFromFileOrURL,
-    readFromFileOrURL,
-    FetchingJSONSchemaStore
+    readFromFileOrURL
 } from "quicktype-core";
-import { schemaForTypeScriptSources } from "quicktype-typescript-input";
-import { GraphQLInput } from "quicktype-graphql-input";
 
 import { urlsFromURLGrammar } from "./URLGrammar";
-import { introspectServer } from "./GraphQLIntrospection";
-import { JSONTypeSource, TypeSource, GraphQLTypeSource, SchemaTypeSource } from "./TypeSource";
+import { JSONTypeSource, TypeSource } from "./TypeSource";
 import { CompressedJSONFromStream } from "./CompressedJSONFromStream";
-
-const stringToStream = require("string-to-stream");
 
 import commandLineArgs from "command-line-args";
 import getUsage from "command-line-usage";
 import chalk from "chalk";
-const wordWrap: (s: string) => string = require("wordwrap")(90);
 
 const packageJSON = require("../package.json");
 
@@ -110,9 +98,6 @@ async function samplesFromDirectory(dataDir: string, httpHeaders?: string[]): Pr
             .filter(x => fs.lstatSync(x).isFile());
         // Each file is a (Name, JSON | URL)
         const sourcesInDir: TypeSource[] = [];
-        const graphQLSources: GraphQLTypeSource[] = [];
-        let graphQLSchema: Readable | undefined = undefined;
-        let graphQLSchemaFileName: string | undefined = undefined;
         for (let file of files) {
             const name = typeNameFromFilename(file);
 
@@ -130,36 +115,6 @@ async function samplesFromDirectory(dataDir: string, httpHeaders?: string[]): Pr
                     name,
                     samples: [await readableFromFileOrURL(fileOrUrl, httpHeaders)]
                 });
-            } else if (file.endsWith(".schema")) {
-                sourcesInDir.push({
-                    kind: "schema",
-                    name,
-                    uris: [fileOrUrl]
-                });
-            } else if (file.endsWith(".gqlschema")) {
-                messageAssert(graphQLSchema === undefined, "DriverMoreThanOneGraphQLSchemaInDir", {
-                    dir: dataDir
-                });
-                graphQLSchema = await readableFromFileOrURL(fileOrUrl, httpHeaders);
-                graphQLSchemaFileName = fileOrUrl;
-            } else if (file.endsWith(".graphql")) {
-                graphQLSources.push({
-                    kind: "graphql",
-                    name,
-                    schema: undefined,
-                    query: await getStream(await readableFromFileOrURL(fileOrUrl, httpHeaders))
-                });
-            }
-        }
-
-        if (graphQLSources.length > 0) {
-            if (graphQLSchema === undefined) {
-                return messageError("DriverNoGraphQLSchemaInDir", { dir: dataDir });
-            }
-            const schema = parseJSON(await getStream(graphQLSchema), "GraphQL schema", graphQLSchemaFileName);
-            for (const source of graphQLSources) {
-                source.schema = schema;
-                sourcesInDir.push(source);
             }
         }
 
@@ -173,32 +128,15 @@ async function samplesFromDirectory(dataDir: string, httpHeaders?: string[]): Pr
 
     for (const dir of directories) {
         let jsonSamples: Readable[] = [];
-        const schemaSources: SchemaTypeSource[] = [];
-        const graphQLSources: GraphQLTypeSource[] = [];
 
         for (const source of await readFilesOrURLsInDirectory(dir)) {
-            switch (source.kind) {
-                case "json":
-                    jsonSamples = jsonSamples.concat(source.samples);
-                    break;
-                case "schema":
-                    schemaSources.push(source);
-                    break;
-                case "graphql":
-                    graphQLSources.push(source);
-                    break;
-                default:
-                    return assertNever(source);
+            if (source.kind === "json") {
+                jsonSamples = jsonSamples.concat(source.samples);
             }
         }
 
-        if (jsonSamples.length > 0 && schemaSources.length + graphQLSources.length > 0) {
+        if (jsonSamples.length > 0) {
             return messageError("DriverCannotMixJSONWithOtherSamples", { dir: dir });
-        }
-
-        const oneUnlessEmpty = (xs: any[]) => Math.sign(xs.length);
-        if (oneUnlessEmpty(schemaSources) + oneUnlessEmpty(graphQLSources) > 1) {
-            return messageError("DriverCannotMixNonJSONInputs", { dir: dir });
         }
 
         if (jsonSamples.length > 0) {
@@ -208,8 +146,6 @@ async function samplesFromDirectory(dataDir: string, httpHeaders?: string[]): Pr
                 samples: jsonSamples
             });
         }
-        sources = sources.concat(schemaSources);
-        sources = sources.concat(graphQLSources);
     }
 
     return sources;
@@ -338,17 +274,17 @@ function makeOptionDefinitions(targetLanguages: TargetLanguage[]): OptionDefinit
         }
     ];
     const lang: OptionDefinition[] =
-        targetLanguages.length < 2
+        targetLanguages.length < 1
             ? []
             : [
-                  {
-                      name: "lang",
-                      alias: "l",
-                      type: String,
-                      typeLabel: "LANG",
-                      description: "The target language."
-                  }
-              ];
+                {
+                    name: "lang",
+                    alias: "l",
+                    type: String,
+                    typeLabel: "LANG",
+                    description: "The target language."
+                }
+            ];
     const afterLang: OptionDefinition[] = [
         {
             name: "src-lang",
@@ -600,7 +536,7 @@ function parseOptions(definitions: OptionDefinition[], argv: string[], partial: 
         }
     }
 
-    const options: { rendererOptions: RendererOptions; [key: string]: any } = { rendererOptions: {} };
+    const options: { rendererOptions: RendererOptions;[key: string]: any } = { rendererOptions: {} };
     for (const o of definitions) {
         if (!hasOwnProperty(opts, o.name)) continue;
         const v = opts[o.name] as string;
@@ -654,8 +590,6 @@ async function typeSourcesForURIs(name: string, uris: string[], options: CLIOpti
     switch (options.srcLang) {
         case "json":
             return [await sourceFromFileOrUrlArray(name, uris, options.httpHeader)];
-        case "schema":
-            return uris.map(uri => ({ kind: "schema", name, uris: [uri] }) as SchemaTypeSource);
         default:
             return panic(`typeSourceForURIs must not be called for source language ${options.srcLang}`);
     }
@@ -684,10 +618,6 @@ async function getSources(options: CLIOptions): Promise<TypeSource[]> {
     return sources;
 }
 
-function makeTypeScriptSource(fileNames: string[]): SchemaTypeSource {
-    return Object.assign({ kind: "schema" }, schemaForTypeScriptSources(fileNames)) as SchemaTypeSource;
-}
-
 export function jsonInputForTargetLanguage(
     targetLanguage: string | TargetLanguage,
     languages?: TargetLanguage[],
@@ -703,39 +633,19 @@ export function jsonInputForTargetLanguage(
 async function makeInputData(
     sources: TypeSource[],
     targetLanguage: TargetLanguage,
-    additionalSchemaAddresses: ReadonlyArray<string>,
     handleJSONRefs: boolean,
-    httpHeaders?: string[]
 ): Promise<InputData> {
     const inputData = new InputData();
 
     for (const source of sources) {
-        switch (source.kind) {
-            case "graphql":
-                await inputData.addSource("graphql", source, () => new GraphQLInput());
-                break;
-            case "json":
-                await inputData.addSource("json", source, () =>
-                    jsonInputForTargetLanguage(targetLanguage, undefined, handleJSONRefs)
-                );
-                break;
-            case "schema":
-                await inputData.addSource(
-                    "schema",
-                    source,
-                    () => new JSONSchemaInput(new FetchingJSONSchemaStore(httpHeaders), [], additionalSchemaAddresses)
-                );
-                break;
-            default:
-                return assertNever(source);
+        if (source.kind === "json") {
+            await inputData.addSource("json", source, () =>
+                jsonInputForTargetLanguage(targetLanguage, undefined, handleJSONRefs)
+            );
         }
     }
 
     return inputData;
-}
-
-function stringSourceDataToStreamSourceData(src: JSONSourceData<string>): JSONSourceData<Readable> {
-    return { name: src.name, description: src.description, samples: src.samples.map(stringToStream) };
 }
 
 export async function makeQuicktypeOptions(
@@ -763,74 +673,9 @@ export async function makeQuicktypeOptions(
     let leadingComments: string[] | undefined = undefined;
     let fixedTopLevels = false;
     switch (options.srcLang) {
-        case "graphql":
-            let schemaString: string | undefined = undefined;
-            let wroteSchemaToFile = false;
-            if (options.graphqlIntrospect !== undefined) {
-                schemaString = await introspectServer(
-                    options.graphqlIntrospect,
-                    withDefault(options.httpMethod, "POST"),
-                    withDefault<string[]>(options.httpHeader, [])
-                );
-                if (options.graphqlSchema !== undefined) {
-                    fs.writeFileSync(options.graphqlSchema, schemaString);
-                    wroteSchemaToFile = true;
-                }
-            }
-            const numSources = options.src.length;
-            if (numSources !== 1) {
-                if (wroteSchemaToFile) {
-                    // We're done.
-                    return undefined;
-                }
-                if (numSources === 0) {
-                    if (schemaString !== undefined) {
-                        console.log(schemaString);
-                        return undefined;
-                    }
-                    return messageError("DriverNoGraphQLQueryGiven", {});
-                }
-            }
-            const gqlSources: GraphQLTypeSource[] = [];
-            for (const queryFile of options.src) {
-                let schemaFileName: string | undefined = undefined;
-                if (schemaString === undefined) {
-                    schemaFileName = defined(options.graphqlSchema);
-                    schemaString = fs.readFileSync(schemaFileName, "utf8");
-                }
-                const schema = parseJSON(schemaString, "GraphQL schema", schemaFileName);
-                const query = await getStream(await readableFromFileOrURL(queryFile, options.httpHeader));
-                const name = numSources === 1 ? options.topLevel : typeNameFromFilename(queryFile);
-                gqlSources.push({ kind: "graphql", name, schema, query });
-            }
-            sources = gqlSources;
-            break;
         case "json":
         case "schema":
             sources = await getSources(options);
-            break;
-        case "typescript":
-            sources = [makeTypeScriptSource(options.src)];
-            break;
-        case "postman":
-            for (const collectionFile of options.src) {
-                const collectionJSON = fs.readFileSync(collectionFile, "utf8");
-                const { sources: postmanSources, description } = sourcesFromPostmanCollection(
-                    collectionJSON,
-                    collectionFile
-                );
-                for (const src of postmanSources) {
-                    sources.push(
-                        Object.assign({ kind: "json" }, stringSourceDataToStreamSourceData(src)) as JSONTypeSource
-                    );
-                }
-                if (postmanSources.length > 1) {
-                    fixedTopLevels = true;
-                }
-                if (description !== undefined) {
-                    leadingComments = wordWrap(description).split("\n");
-                }
-            }
             break;
         default:
             return messageError("DriverUnknownSourceLanguage", { lang: options.srcLang });
@@ -903,9 +748,7 @@ export async function makeQuicktypeOptions(
     quicktypeOptions.inputData = await makeInputData(
         sources,
         lang,
-        options.additionalSchema,
         quicktypeOptions.ignoreJsonRefs !== true,
-        options.httpHeader
     );
 
     return quicktypeOptions;

@@ -15,13 +15,13 @@
                 "tsconfig.json",
                 "src/index.ts",
                 "--lang",
-                "schema",
+                "xsd",
                 "--src-lang",
                 "json",
                 "--src",
                 "./data/in.json",
                 "--out",
-                "./data/out.json"
+                "./data/out.xsd"
             ],
             "cwd": "${workspaceRoot}",
             "protocol": "inspector"

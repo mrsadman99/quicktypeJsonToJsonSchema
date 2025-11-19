@@ -11,7 +11,6 @@
     "scripts": {
         "pub": "script/publish.sh",
         "build": "npm run build --workspaces --if-present && tsc",
-        "test": "script/test",
         "start": "script/watch",
         "clean": "rm -rf dist node_modules *~ packages/*/{dist,node_modules,out}",
         "debug": "node --inspect-brk --max-old-space-size=4096 ./dist/index.js",
@@ -19,10 +18,7 @@
         "lint:fix": "eslint --fix src/** packages/*/src/**"
     },
     "workspaces": [
-        "./packages/quicktype-core",
-        "./packages/quicktype-graphql-input",
-        "./packages/quicktype-typescript-input",
-        "./packages/quicktype-vscode"
+        "./packages/quicktype-core"
     ],
     "dependencies": {
         "@glideapps/ts-necessities": "^2.2.3",
@@ -31,12 +27,9 @@
         "command-line-args": "^5.2.1",
         "command-line-usage": "^7.0.1",
         "cross-fetch": "^4.0.0",
-        "graphql": "^0.11.7",
         "lodash": "^4.17.21",
         "moment": "^2.30.1",
         "quicktype-core": "20.0.12",
-        "quicktype-graphql-input": "20.0.2",
-        "quicktype-typescript-input": "20.0.2",
         "readable-stream": "^4.5.2",
         "stream-json": "1.8.0",
         "string-to-stream": "^3.0.1",
@@ -46,7 +39,6 @@
         "@tsconfig/node18": "^1.0.1",
         "@types/command-line-args": "^5.2.0",
         "@types/command-line-usage": "^5.0.4",
-        "@types/graphql": "^0.11.7",
         "@types/lodash": "^4.17.0",
         "@types/semver": "^7.5.0",
         "@types/shelljs": "^0.8.15",

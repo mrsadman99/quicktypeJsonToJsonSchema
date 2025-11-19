@@ -17,8 +17,6 @@ import {
     definedMap,
     hashCodeInit,
     addHashCode,
-    hasOwnProperty,
-    mapFromObject
 } from "collection-utils";
 
 import { defined, panic, assert } from "./support/Support";
@@ -27,45 +25,9 @@ import { TypeNames, namesTypeAttributeKind } from "./attributes/TypeNames";
 import { TypeAttributes } from "./attributes/TypeAttributes";
 import { messageAssert } from "./Messages";
 import { TypeRef, attributesForTypeRef, derefTypeRef, TypeGraph, typeRefIndex } from "./TypeGraph";
-import { uriInferenceAttributesProducer } from "./attributes/URIAttributes";
 
-/**
- * `jsonSchema` is the `format` to be used to represent this string type in
- * JSON Schema.  It's ok to "invent" a new one if the JSON Schema standard doesn't
- * have that particular type yet.
- *
- * For transformed type kinds that map to an existing primitive type, `primitive`
- * must specify that type kind.
- */
-export type TransformedStringTypeTargets = {
-    jsonSchema: string;
-    primitive: PrimitiveNonStringTypeKind | undefined;
-    attributesProducer?: (s: string) => TypeAttributes;
-};
-
-/**
- * All the transformed string type kinds and the JSON Schema formats and
- * primitive type kinds they map to.  Not all transformed string types map to
- * primitive types.  Date-time types, for example, stand on their own, but
- * stringified integers map to integers.
- */
-const transformedStringTypeTargetTypeKinds = {
-    date: { jsonSchema: "date", primitive: undefined },
-    time: { jsonSchema: "time", primitive: undefined },
-    "date-time": { jsonSchema: "date-time", primitive: undefined },
-    uuid: { jsonSchema: "uuid", primitive: undefined },
-    uri: { jsonSchema: "uri", primitive: undefined, attributesProducer: uriInferenceAttributesProducer },
-    "integer-string": { jsonSchema: "integer", primitive: "integer" } as TransformedStringTypeTargets,
-    "bool-string": { jsonSchema: "boolean", primitive: "bool" } as TransformedStringTypeTargets
-};
-
-export const transformedStringTypeTargetTypeKindsMap = mapFromObject(
-    transformedStringTypeTargetTypeKinds as {
-        [kind: string]: TransformedStringTypeTargets;
-    }
-);
-
-export type TransformedStringTypeKind = keyof typeof transformedStringTypeTargetTypeKinds;
+export const transformedStringTypeKinds = ["date", "time", "date-time", "uri", "integer-string", "bool-string"] as const;
+export type TransformedStringTypeKind = typeof transformedStringTypeKinds[number];
 export type PrimitiveStringTypeKind = "string" | TransformedStringTypeKind;
 export type PrimitiveNonStringTypeKind = "none" | "any" | "null" | "bool" | "integer" | "double";
 export type PrimitiveTypeKind = PrimitiveNonStringTypeKind | PrimitiveStringTypeKind;
@@ -73,20 +35,8 @@ export type NamedTypeKind = "class" | "enum" | "union";
 export type TypeKind = PrimitiveTypeKind | NamedTypeKind | "array" | "object" | "map" | "intersection";
 export type ObjectTypeKind = "object" | "map" | "class";
 
-export const transformedStringTypeKinds = new Set(
-    Object.getOwnPropertyNames(transformedStringTypeTargetTypeKinds)
-) as ReadonlySet<TransformedStringTypeKind>;
-
 export function isPrimitiveStringTypeKind(kind: string): kind is PrimitiveStringTypeKind {
-    return kind === "string" || hasOwnProperty(transformedStringTypeTargetTypeKinds, kind);
-}
-
-export function targetTypeKindForTransformedStringTypeKind(
-    kind: PrimitiveStringTypeKind
-): PrimitiveNonStringTypeKind | undefined {
-    const target = transformedStringTypeTargetTypeKindsMap.get(kind);
-    if (target === undefined) return undefined;
-    return target.primitive;
+    return kind === "string" || transformedStringTypeKinds.includes(kind as TransformedStringTypeKind);
 }
 
 export function isNumberTypeKind(kind: TypeKind): kind is "integer" | "double" {
@@ -139,7 +89,7 @@ export type MaybeTypeIdentity = TypeIdentity | undefined;
 export abstract class Type {
     abstract readonly kind: TypeKind;
 
-    constructor(readonly typeRef: TypeRef, protected readonly graph: TypeGraph) {}
+    constructor(readonly typeRef: TypeRef, protected readonly graph: TypeGraph) { }
 
     get index(): number {
         return typeRefIndex(this.typeRef);
@@ -269,7 +219,7 @@ export abstract class Type {
         const workList: Type[] = [this];
         const processed = new Set<Type>();
         const ancestors = new Set<Type>();
-        for (;;) {
+        for (; ;) {
             const t = workList.pop();
             if (t === undefined) break;
 
@@ -405,7 +355,7 @@ export class ArrayType extends Type {
 }
 
 export class GenericClassProperty<T> {
-    constructor(readonly typeData: T, readonly isOptional: boolean) {}
+    constructor(readonly typeData: T, readonly isOptional: boolean) { }
 
     equals(other: any): boolean {
         if (!(other instanceof GenericClassProperty)) {
